@@ -1261,6 +1261,7 @@ check_PROGRAMS += params_model_test
 endif # !DISABLED_LEGACY_ENGINE
 check_PROGRAMS += progress_test
 check_PROGRAMS += qrsequence_test
+check_PROGRAMS += quspline_test
 check_PROGRAMS += ratngs_test
 check_PROGRAMS += points_test
 check_PROGRAMS += recodebeam_test
@@ -1289,6 +1290,7 @@ check_PROGRAMS += unicharset_load_test
 check_PROGRAMS += unicharset_test
 check_PROGRAMS += validate_grapheme_test
 check_PROGRAMS += validate_indic_test
+check_PROGRAMS += validate_javanese_test
 check_PROGRAMS += validate_khmer_test
 check_PROGRAMS += validate_myanmar_test
 check_PROGRAMS += validator_test
@@ -1587,6 +1589,10 @@ qrsequence_test_SOURCES = unittest/qrsequence_test.cc
 qrsequence_test_CPPFLAGS = $(unittest_CPPFLAGS)
 qrsequence_test_LDADD = $(TESS_LIBS)
 
+quspline_test_SOURCES = unittest/quspline_test.cc
+quspline_test_CPPFLAGS = $(unittest_CPPFLAGS)
+quspline_test_LDADD = $(TESS_LIBS)
+
 ratngs_test_SOURCES = unittest/ratngs_test.cc
 ratngs_test_CPPFLAGS = $(unittest_CPPFLAGS)
 ratngs_test_LDADD = $(TESS_LIBS)
@@ -1683,6 +1689,10 @@ validate_grapheme_test_LDADD = $(TRAINING_LIBS) $(ICU_I18N_LIBS) $(ICU_UC_LIBS)
 validate_indic_test_SOURCES = unittest/validate_indic_test.cc
 validate_indic_test_CPPFLAGS = $(unittest_CPPFLAGS)
 validate_indic_test_LDADD = $(TRAINING_LIBS) $(ICU_I18N_LIBS) $(ICU_UC_LIBS)
+
+validate_javanese_test_SOURCES = unittest/validate_javanese_test.cc
+validate_javanese_test_CPPFLAGS = $(unittest_CPPFLAGS)
+validate_javanese_test_LDADD = $(TRAINING_LIBS) $(ICU_I18N_LIBS) $(ICU_UC_LIBS)
 
 validate_khmer_test_SOURCES = unittest/validate_khmer_test.cc
 validate_khmer_test_CPPFLAGS = $(unittest_CPPFLAGS)
