@@ -12,11 +12,24 @@ Plugins/x86-unicode/INetC.dll:
 	curl -OsS https://nsis.sourceforge.io/mediawiki/images/c/c9/Inetc.zip
 	unzip Inetc.zip $@
 
-winpath.exe: winpath.cpp
-	x86_64-w64-mingw32-g++ -Os -o $@ $<
-	x86_64-w64-mingw32-strip --strip-unneeded $@
+winpath_rc.o: $(top_srcdir)/src/tesseract.rc
+	$(WINDRES) -DTESS_RC_PRODUCT_VERSION=$(PACKAGE_VERSION:v%=%) -I$(top_builddir)/include -i $(top_srcdir)/src/tesseract.rc -o $@
+
+winpath.exe: winpath.cpp winpath_rc.o
+	$(CXX) -Os -o $@ $< winpath_rc.o
+	$(STRIP) --strip-unneeded $@
+
+# Pass SIGNCODE to makensis only when it is set. An empty definition
+# would still be defined for tesseract.nsi, which would then run
+# !finalize and !uninstfinalize with a command without a program.
+signcodeflags = $(if $(SIGNCODE),-DSIGNCODE=$(SIGNCODE),)
 
 winsetup: Plugins/x86-unicode/INetC.dll winpath.exe
-	makensis -DCROSSBUILD -DSHARED -DSIGNCODE=$(SIGNCODE) -DSRCDIR=$(top_srcdir) -DVERSION=${gitrev} $(shell test "$(host_cpu)" = x86_64 && echo "-DW64") -NOCD $(top_srcdir)/nsis/tesseract.nsi
+	case "$(host_cpu)" in \
+	aarch64) arch="-DW64 -DARM64";; \
+	x86_64) arch="-DW64";; \
+	*) arch="";; \
+	esac; \
+	makensis -DCROSSBUILD -DSHARED $(signcodeflags) -DSRCDIR=$(top_srcdir) -DPREFIX=$(prefix) -DVERSION=${gitrev} $$arch -NOCD $(top_srcdir)/nsis/tesseract.nsi
 
 endif
