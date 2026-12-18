@@ -15,6 +15,10 @@
 // limitations under the License.
 ///////////////////////////////////////////////////////////////////////
 
+#ifdef HAVE_CONFIG_H
+#  include "config_auto.h" // for HAVE_AVX2, HAVE_AVX512VNNI
+#endif
+
 #include "weightmatrix.h"
 
 #include <algorithm> // for std::min
@@ -514,26 +518,54 @@ void WeightMatrix::MatrixDotVector(const int8_t *u, TFloat *v) const {
   }
 }
 
+int WeightMatrix::SplitInputsPerBlock() {
 #if defined(__aarch64__)
+  // The sums need the int8 matrix multiply instructions, the rest of the
+  // product the weight layout of the NEON dot product kernel.
+  if (SIMDDetect::IsI8MMAvailable() &&
+      IntSimdMatrix::intSimdMatrix == &IntSimdMatrix::intSimdMatrixNEONDotProd) {
+    return kI8MMInputsPerBlock;
+  }
+#elif defined(HAVE_AVX2) && defined(HAVE_AVX512VNNI)
+  // The split uses VPDPBUSD with the weight layout of the AVX2 kernel.
+  if (SIMDDetect::IsAVX512VNNIAvailable() &&
+      SIMDDetect::IsAVX512VLAvailable() &&
+      IntSimdMatrix::intSimdMatrix == &IntSimdMatrix::intSimdMatrixAVX2) {
+    return IntSimdMatrix::intSimdMatrixAVX2.num_inputs_per_group_;
+  }
+#endif
+  return 0;
+}
+
 void WeightMatrix::InputSums(int in_blocks, const int8_t *u, int u_stride,
                              int num_t, int32_t *out, int out_stride) const {
   assert(int_mode_);
-#  if defined(HAVE_NEON_I8MM)
+#if defined(HAVE_NEON_I8MM)
   InputSumsI8MM(wi_.dim1(), wi_.dim2(), &shaped_w_[0], in_blocks, u, u_stride,
                 num_t, out, out_stride);
-#  else
-  // Never called: IsI8MMAvailable() is false without HAVE_NEON_I8MM.
+#elif defined(HAVE_AVX2) && defined(HAVE_AVX512VNNI) && !defined(__aarch64__)
+  InputSumsAVX512VNNI(wi_.dim1(), wi_.dim2(), &shaped_w_[0], in_blocks, u,
+                      u_stride, num_t, out, out_stride);
+#else
+  // Never called: SplitInputsPerBlock() is 0.
   assert(false);
-#  endif
+#endif
 }
 
 void WeightMatrix::MatrixDotVectorWithSums(int in_blocks, const int32_t *pre,
                                            const int8_t *u, TFloat *v) const {
   assert(int_mode_);
+#if defined(__aarch64__)
   MatrixDotVectorWithSumsNEON(wi_.dim1(), wi_.dim2(), &shaped_w_[0],
                               &scales_[0], in_blocks, pre, u, v);
-}
+#elif defined(HAVE_AVX2) && defined(HAVE_AVX512VNNI)
+  MatrixDotVectorWithSumsAVX512VNNI(wi_.dim1(), wi_.dim2(), &shaped_w_[0],
+                                    &scales_[0], in_blocks, pre, u, v);
+#else
+  // Never called: SplitInputsPerBlock() is 0.
+  assert(false);
 #endif
+}
 
 // MatrixDotVector for peep weights, MultiplyAccumulate adds the
 // component-wise products of *this[0] and v to inout.
@@ -608,7 +640,8 @@ void WeightMatrix::Update(float learning_rate, float momentum, float adam_beta, 
     dw_ *= learning_rate * (1.0f - momentum);
     updates_ *= momentum;
     updates_ += dw_;
-    wf_.AdamUpdate(updates_, dw_sq_sum_, learning_rate * kAdamEpsilon);
+    AdamUpdate(wf_.num_elements(), updates_[0], dw_sq_sum_[0],
+               learning_rate * kAdamEpsilon, wf_[0]);
   } else {
     dw_ *= learning_rate;
     updates_ += dw_;
