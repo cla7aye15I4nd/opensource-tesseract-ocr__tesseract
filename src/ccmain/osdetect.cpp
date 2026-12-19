@@ -23,6 +23,7 @@
 #include "blread.h"
 #include "colfind.h"
 #include "fontinfo.h"
+#include "helpers.h" // for ClipToRange
 #include "imagefind.h"
 #include "linefind.h"
 #include "oldlist.h"
@@ -152,12 +153,13 @@ static void remove_nontext_regions(tesseract::Tesseract *tess, BLOCK_LIST *block
   int vertical_y = 1;
   tesseract::TabVector_LIST v_lines;
   tesseract::TabVector_LIST h_lines;
-  int resolution;
-  if (kMinCredibleResolution > pixGetXRes(pix)) {
+  // The resolution comes from the image file and sets the size of the
+  // morphological operations in the line finder, so make sure it is credible.
+  int resolution = pixGetXRes(pix);
+  if (resolution < kMinCredibleResolution || resolution > kMaxCredibleResolution) {
+    tprintf("Warning. Invalid resolution %d dpi. Using %d instead.\n", resolution,
+            kMinCredibleResolution);
     resolution = kMinCredibleResolution;
-    tprintf("Warning. Invalid resolution %d dpi. Using %d instead.\n", pixGetXRes(pix), resolution);
-  } else {
-    resolution = pixGetXRes(pix);
   }
 
   tesseract::LineFinder::FindAndRemoveLines(resolution, false, pix, &vertical_x, &vertical_y,
@@ -427,7 +429,10 @@ bool OrientationDetector::detect_blob(BLOB_CHOICE_LIST *scores) {
       if (choice != nullptr) {
         // The certainty score ranges between [-20,0]. This is converted here to
         // [0,1], with 1 indicating best match.
-        blob_o_score[i] = 1 + 0.05 * choice->certainty();
+        // The range of the certainty depends on certainty_scale, which a model
+        // can change, so clip the score: a negative or infinite score would
+        // end up as log(0) below.
+        blob_o_score[i] = ClipToRange(1 + 0.05 * choice->certainty(), 0.0, 1.0);
         total_blob_o_score += blob_o_score[i];
       }
     }
@@ -488,6 +493,15 @@ ScriptDetector::ScriptDetector(const std::vector<int> *allowed_scripts, OSResult
   fraktur_id_ = tess_->unicharset.add_script("Fraktur");
   japanese_id_ = tess_->unicharset.add_script("Japanese");
   korean_id_ = tess_->unicharset.add_script("Korean");
+}
+
+// Adds value to the score of a script. A unicharset can have more scripts
+// than there are scores, so the id of a script which the constructor had to
+// add to the unicharset can be too large.
+static void AddScriptScore(float *scores, int script_id, float value) {
+  if (script_id >= 0 && script_id < kMaxNumberOfScripts) {
+    scores[script_id] += value;
+  }
 }
 
 // Score the given blob and return true if it is now sure of the script after
@@ -571,24 +585,24 @@ void ScriptDetector::detect_blob(BLOB_CHOICE_LIST *scores) {
           //       prev_unichar);
           if (fi.is_fraktur()) {
             osr_->scripts_na[i][prev_id] -= 1.0;
-            osr_->scripts_na[i][fraktur_id_] += 1.0;
+            AddScriptScore(osr_->scripts_na[i], fraktur_id_, 1.0);
           }
         }
       }
 
       // Update Japanese / Korean pseudo-scripts
       if (prev_id == katakana_id_) {
-        osr_->scripts_na[i][japanese_id_] += 1.0;
+        AddScriptScore(osr_->scripts_na[i], japanese_id_, 1.0);
       }
       if (prev_id == hiragana_id_) {
-        osr_->scripts_na[i][japanese_id_] += 1.0;
+        AddScriptScore(osr_->scripts_na[i], japanese_id_, 1.0);
       }
       if (prev_id == hangul_id_) {
-        osr_->scripts_na[i][korean_id_] += 1.0;
+        AddScriptScore(osr_->scripts_na[i], korean_id_, 1.0);
       }
       if (prev_id == han_id_) {
-        osr_->scripts_na[i][korean_id_] += kHanRatioInKorean;
-        osr_->scripts_na[i][japanese_id_] += kHanRatioInJapanese;
+        AddScriptScore(osr_->scripts_na[i], korean_id_, kHanRatioInKorean);
+        AddScriptScore(osr_->scripts_na[i], japanese_id_, kHanRatioInJapanese);
       }
     }
   } // iterate over each orientation

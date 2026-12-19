@@ -328,7 +328,12 @@ void AddProtoToClassPruner(PROTO_STRUCT *Proto, CLASS_ID ClassId, INT_TEMPLATES_
   WordIndex = CPrunerWordIndexFor(ClassId);
   ClassMask = CPrunerMaskFor(MAX_LEVEL, ClassId);
 
-  for (Level = classify_num_cp_levels - 1; Level >= 0; Level--) {
+  // Only the levels 0..MAX_LEVEL exist. A higher level has the pads and the
+  // (saturated) count of MAX_LEVEL, so it would only repeat that fill, and
+  // classify_num_cp_levels can be set to any int by a config file.
+  const int NumLevels = ClipToRange<int>(classify_num_cp_levels, 0, MAX_LEVEL + 1);
+
+  for (Level = NumLevels - 1; Level >= 0; Level--) {
     GetCPPadsForLevel(Level, &EndPad, &SidePad, &AnglePad);
     ClassCount = CPrunerMaskFor(Level, ClassId);
     InitTableFiller(EndPad, SidePad, AnglePad, Proto, &TableFiller);
@@ -962,6 +967,25 @@ INT_TEMPLATES_STRUCT *Classify::ReadIntTemplates(TFile *fp, bool install_font_ta
       tprintf("Error: invalid font tables in inttemp\n");
       delete Templates;
       return nullptr;
+    }
+    if (install_font_tables) {
+      // Class->font_set_id indexes the font set table, and each config of the
+      // class indexes that font set (see ClassAndConfigIDToFontOrShapeID and
+      // ComputeCharNormArrays). WriteIntTemplates writes one font set entry
+      // per config, so reject a corrupt or malicious file with a font set id
+      // which is not in the table or with more configs than font set entries.
+      // Adapted classes have no font set, so this is only for the model.
+      for (unsigned i = 0; i < Templates->NumClasses; i++) {
+        const INT_CLASS_STRUCT *Class = ClassForClassId(Templates, i);
+        if (Class->font_set_id < 0 || Class->font_set_id >= this->fontset_table_.size() ||
+            Class->NumConfigs > this->fontset_table_.at(Class->font_set_id).size()) {
+          tprintf("Error: invalid font set for class %u in inttemp: font_set_id=%d, "
+                  "NumConfigs=%u\n",
+                  i, Class->font_set_id, Class->NumConfigs);
+          delete Templates;
+          return nullptr;
+        }
+      }
     }
     if (!install_font_tables && font_id_map != nullptr) {
       // The adapted configs which follow in the file have the font ids of
